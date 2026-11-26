@@ -1,8 +1,8 @@
 #!/bin/bash
 # =============================================================================
 # scripts/build-servers.sh — генерация конфигов и учёток для серверов A/B/C/D
-# Версия: 3.3.0
-# Дата:   2026-11-07
+# Версия: 3.3.1
+# Дата:   2026-11-16
 # Автор:  @smg38
 #
 # Назначение:
@@ -56,7 +56,7 @@ set -euo pipefail
 # ------------------------------------------------------------------------------
 # Корень проекта
 # ------------------------------------------------------------------------------
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
@@ -200,6 +200,25 @@ load_params() {
     export D_TO_B_INSTANCES D_TO_C_INSTANCES
 }
 
+default_tunnel_key_path() {
+    local instance_id="$1"
+    if [[ "$instance_id" == "D" ]]; then
+        printf '%s' "/root/.ssh/id_ed25519_tunnel"
+    else
+        printf '/root/.ssh/id_ed25519_tunnel_%s' "$instance_id"
+    fi
+}
+
+resolve_tunnel_key_path() {
+    local instance_id="$1"
+    if [[ "$instance_id" != "D" ]] \
+        && ! grep -qE '^[[:space:]]*(export[[:space:]]+)?TUNNEL_KEY=' "$INSTANCE_DIR/$instance_id.env"; then
+        default_tunnel_key_path "$instance_id"
+    else
+        printf '%s' "${TUNNEL_KEY:-$(default_tunnel_key_path "$instance_id")}"
+    fi
+}
+
 load_instance_params() {
     load_params || return 1
     if [[ "$INSTANCE_ID" != "D" ]]; then
@@ -213,7 +232,7 @@ load_instance_params() {
     : "${TUNNEL_C_USER:=root}"
     : "${TUNNEL_C_PORT:=22}"
     : "${TUNNEL_REMOTE_PORT:=2222}"
-    : "${TUNNEL_KEY:=/root/.ssh/id_ed25519_tunnel}"
+    TUNNEL_KEY="$(resolve_tunnel_key_path "$INSTANCE_ID")"
     JUMP_D_HOST="$TUNNEL_C_HOST"
     JUMP_D_USER="$TUNNEL_C_USER"
     JUMP_D_SSH_PORT="$TUNNEL_C_PORT"
@@ -462,7 +481,8 @@ validate_d_instance_collisions() {
         instance_port["$id"]="${PORT_D-}"
         tunnel_host["$id"]="${TUNNEL_C_HOST:-${IP_C-}}"
         tunnel_port["$id"]="${TUNNEL_REMOTE_PORT:-2222}"
-        tunnel_key["$id"]="${TUNNEL_KEY:-/root/.ssh/id_ed25519_tunnel}"
+        TUNNEL_KEY="$(resolve_tunnel_key_path "$id")"
+        tunnel_key["$id"]="$TUNNEL_KEY"
         instance_secret["$id"]="${SECRET_KEY_D-}"
         _v_is_ipv4 "${IP_D-}" || { printf '✗ %s: IP_D не задан или не IPv4\n' "$id" >&2; errors=$((errors+1)); }
         _v_is_ipv4 "${TUNNEL_C_HOST:-${IP_C-}}" \
@@ -533,8 +553,9 @@ validate_d_instance_collisions() {
                 fi
             fi
             if [[ -n "${instance_secret[$first]}" && "${instance_secret[$first]}" == "${instance_secret[$second]}" ]]; then
-                printf '✗ %s и %s: повторяется SECRET_KEY_D; задайте отдельные секреты\n' "$first" "$second" >&2
-                errors=$((errors+1))
+                printf '? %s и %s: повторяется SECRET_KEY_D; Желательно задать отдельные секреты\n' "$first" "$second" >&2
+                #printf '✗ %s и %s: повторяется SECRET_KEY_D; задайте отдельные секреты\n' "$first" "$second" >&2
+                #errors=$((errors+1))
             fi
         done
 
@@ -623,6 +644,7 @@ validate_params() {
             _v_check_ipv4 "IP_A"   "${IP_A-}" "x.x.x.x"
             _v_check_port "PORT_A" "${PORT_A-}"
             _v_check_dir  "DIR_A"  "${DIR_A-}"
+            _v_check_arch "ARCH_A" "${ARCH_A:-amd64}"
             [[ -n "${IP_A-}" ]] && ips+=("$IP_A")
         else
             info "LOCAL_A=1 — A работает локально, IP_A/DIR_A не критичны"
@@ -723,7 +745,10 @@ validate_params() {
 # Проверка доступности URL ядра Mihomo (без скачивания)
 validate_kernel_url() {
     local target="$1"
-    local need_b=false need_c=false need_d=false
+    local need_a=false need_b=false need_c=false need_d=false
+    if [[ ( "$target" == "all" || "$target" == "A" ) && "${LOCAL_A:-1}" == "0" ]]; then
+        need_a=true
+    fi
     case "$target" in
         all|B) need_b=true ;;
     esac
@@ -733,9 +758,10 @@ validate_kernel_url() {
     case "$target" in
         all|D) need_d=true ;;
     esac
-    [[ "$need_b" == false && "$need_c" == false && "$need_d" == false ]] && return 0
+    [[ "$need_a" == false && "$need_b" == false && "$need_c" == false && "$need_d" == false ]] && return 0
 
     local version="${MIHOMO_VERSION:-v1.19.14}"
+    local arch_a="${ARCH_A:-amd64}"
     local arch_b="${ARCH_B:-amd64}"
     local arch_c="${ARCH_C:-amd64}"
     local arch_d="${ARCH_D:-amd64}"
@@ -764,6 +790,7 @@ validate_kernel_url() {
         fi
     }
 
+    [[ "$need_a" == true ]] && _check_kernel_asset "$arch_a"
     [[ "$need_b" == true ]] && _check_kernel_asset "$arch_b"
     [[ "$need_c" == true ]] && _check_kernel_asset "$arch_c"
     [[ "$need_d" == true ]] && _check_kernel_asset "$arch_d"
@@ -779,6 +806,7 @@ validate_kernel_url() {
 validate_connectivity() {
     local target="$1"
     local need_a=false need_b=false need_c=false need_d=false
+    local direct_d=false tunnel_c_reachable=false
     case "$target" in
         all) need_a=true; need_b=true; need_c=true; need_d=true ;;
         A)   need_a=true ;;
@@ -871,14 +899,44 @@ validate_connectivity() {
     fi
     [[ "$need_b" == true ]] && _v_ssh_check "B" "${REMOTE_USER}@${IP_B-}" false
     [[ "$need_c" == true ]] && _v_ssh_check "C" "${REMOTE_USER}@${IP_C-}" true
-    [[ "$need_d" == true ]] && _v_ssh_check "C (для $INSTANCE_ID)" "${REMOTE_USER}@${TUNNEL_C_HOST:-${IP_C-}}" false
 
-    # D за NAT: проверяем, что туннель D->C уже поднят (bootstrap впереди — warn, не fail)
+    if [[ "$need_d" == true ]]; then
+        local direct_target c_host c_target
+        direct_target="$(ssh_target "${IP_D-}")"
+        if [[ -n "${IP_D-}" ]] && "${SSH[@]}" "$direct_target" true 2>/dev/null; then
+            direct_d=true
+            ok "D ($INSTANCE_ID): прямой SSH ($IP_D)"
+            _v_ssh_check "D ($INSTANCE_ID)" "$direct_target" false
+        else
+            info "D ($INSTANCE_ID): прямой SSH недоступен; проверяю маршрут через C"
+        fi
+
+        c_host="${TUNNEL_C_HOST:-${IP_C-}}"
+        if [[ -n "$c_host" ]]; then
+            c_target="$(ssh_target "${TUNNEL_C_USER:-$REMOTE_USER}@$c_host")"
+            if "${SSH[@]}" "$c_target" true 2>/dev/null; then
+                tunnel_c_reachable=true
+                _v_ssh_check "C (для $INSTANCE_ID)" "$c_target" false
+            elif [[ "$direct_d" == true ]]; then
+                warn "C ($c_target): SSH недоступен; прямой деплой D продолжится, авторизация ключа на C будет пропущена"
+            else
+                _v_ssh_check "C (для $INSTANCE_ID)" "$c_target" false
+            fi
+        elif [[ "$direct_d" == false ]]; then
+            warn "TUNNEL_C_HOST не задан и прямой SSH к D недоступен"
+            _v_errors=$((_v_errors+1))
+        else
+            warn "TUNNEL_C_HOST не задан; прямой деплой D продолжится без проверки туннеля"
+        fi
+    fi
+
+    # Проверяем reverse-туннель, если C доступен по SSH.
     if [[ "$need_d" == true ]]; then
         local tunnel_port="${TUNNEL_REMOTE_PORT:-2222}"
-        local tunnel_user="${TUNNEL_C_USER:-root}"
         local tunnel_host="${TUNNEL_C_HOST:-${IP_C-}}"
-        if [[ -n "$tunnel_host" ]] && "${SSH[@]}" "$(ssh_target "$tunnel_host")" \
+        if [[ "$tunnel_c_reachable" == false ]]; then
+            warn "$tunnel_host: SSH к C недоступен — порт туннеля проверить не удалось"
+        elif [[ -n "$tunnel_host" ]] && "${SSH[@]}" "$(ssh_target "${TUNNEL_C_USER:-$REMOTE_USER}@$tunnel_host")" \
              "ss -tln 2>/dev/null | grep -q '127.0.0.1:${tunnel_port} '" 2>/dev/null; then
             ok "C: 127.0.0.1:${tunnel_port} слушает (туннель D->C поднят)"
         else
@@ -901,7 +959,7 @@ show_plan() {
     if [[ "$DO_BUILD" == true ]]; then
         case "$target" in
             all) info "--build all:  fetch_kernel + render A/B/C/D + units + nginx + D-install.run + build_users" ;;
-            A)   info "--build A:    render config_A + build_users (A)" ;;
+            A)   info "--build A:    fetch_kernel (если LOCAL_A=0) + render config_A + build_users (A)" ;;
             B)   info "--build B:    fetch_kernel + render config_B + mihomo.service" ;;
             C)   info "--build C:    fetch_kernel + render config_C + mihomo.service + nginx.conf" ;;
             D)   info "--build $INSTANCE_ID: fetch_kernel + GeoSite/geoip/CIDR + render config_D + units + D-config + installer" ;;
@@ -911,11 +969,11 @@ show_plan() {
     fi
     if [[ "$DO_DEPLOY" == true ]]; then
         case "$target" in
-            all) info "--deploy all: A(config) + B(kernel+config+unit) + C(kernel+config+unit+keys+yaml+grant+nginx) + D(через ProxyCommand)" ;;
-            A)   info "--deploy A:   config.yaml (LOCAL_A=${LOCAL_A:-1})" ;;
-            B)   info "--deploy B:   /usr/local/bin/mihomo + config.yaml + mihomo.service" ;;
-            C)   info "--deploy C:   /usr/local/bin/mihomo + config.yaml + mihomo.service + keys/ + users/ + grant.sh + nginx.conf" ;;
-            D)   info "--deploy D:   /usr/local/bin/mihomo + config.yaml + .env + GeoSite.dat + mihomo.service + tunnel.service (через ProxyCommand C)" ;;
+            all) info "--deploy all: A(kernel+link+config, если удалённый) + B/C(kernel+link+config+unit) + D(через ProxyCommand)" ;;
+            A)   info "--deploy A:   kernel+link+config (если LOCAL_A=0; иначе локальный runtime)" ;;
+            B)   info "--deploy B:   /usr/local/bin/mihomo + DIR_B/mihomo -> /usr/local/bin/mihomo + config.yaml + mihomo.service" ;;
+            C)   info "--deploy C:   /usr/local/bin/mihomo + DIR_C/mihomo -> /usr/local/bin/mihomo + config.yaml + mihomo.service + keys/ + users/ + grant.sh + nginx.conf" ;;
+            D)   info "--deploy D:   kernel + tunnel key + config + units (SSH напрямую, fallback через C)" ;;
         esac
     else
         info "--deploy:     пропущен"
@@ -1232,6 +1290,23 @@ _remote_prefix() {
     printf '%s' "${_REMOTE_PREFIX_CACHE[$target]}"
 }
 
+ensure_kernel_symlink() {
+    local host="$1" dir="$2"
+    local link="$dir/mihomo"
+    local target prefix
+    target=$(ssh_target "$host")
+    prefix=$(_remote_prefix "$target")
+
+    if "${SSH[@]}" "$target" "test -L '$link' && [ \"\$(readlink '$link')\" = /usr/local/bin/mihomo ]"; then
+        return 0
+    fi
+
+    "${SSH[@]}" "$target" "${prefix} mkdir -p '$dir' && ${prefix} ln -sfn /usr/local/bin/mihomo '$link'" \
+        || fail "Не удалось создать симлинк $link -> /usr/local/bin/mihomo"
+    CHANGED=true
+    ok "$link -> /usr/local/bin/mihomo"
+}
+
 deploy_tree() {
     local host="$1" local_dir="$2" remote_dir="$3" mode="$4" pattern="$5"
     [[ -d "$local_dir" ]] || { skip "нет каталога: $local_dir"; return 0; }
@@ -1265,6 +1340,9 @@ build_A() {
         ensure_key "A_${u}"
     done
     load_env "$KEYS_ENV"
+    if [[ "${LOCAL_A:-1}" == "0" ]]; then
+        fetch_kernel "${ARCH_A:-amd64}"
+    fi
     local cfg="$BUILD_DIR/A/config.yaml"
     if [[ -f "$cfg" ]]; then
         mkdir -p "$(dirname "$cfg")/back"
@@ -1346,8 +1424,16 @@ build_C() {
 # ------------------------------------------------------------------------------
 # Geodata для D (GeoSite.dat обязателен; geoip.metadb и CIDR — по возможности)
 # ------------------------------------------------------------------------------
+cidr_file_has_entries() {
+    [[ -s "$1" ]] \
+        && grep -Eq '^[[:space:]]*([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?([[:space:]]*(#.*)?)?$' "$1"
+}
+
 ensure_geodata_d() {
     step "Geodata для D"
+    URL_CN="${CN_CIDR_URL:-https://cdn.jsdelivr.net/gh/gaoyifan/china-operator-ip@ip-lists/china.txt}"
+    URL_RU="${RU_CIDR_URL:-https://raw.githubusercontent.com/ipverse/rir-ip/master/country/ru/ipv4-aggregated.txt}"
+    GEOSITE_URL="${GEOSITE_URL:-https://github.com/hydraponique/roscomvpn-geosite/releases/latest/download/geosite.dat}"
 
     # GeoSite.dat — обязателен, с category-ru (RoscomVPN)
     if [[ -f "$BUILD_DIR/C/GeoSite.dat" ]]; then
@@ -1357,9 +1443,8 @@ ensure_geodata_d() {
         ok "GeoSite.dat <- $D_BUILD_DIR/GeoSite.dat (кэш)"
     else
         info "Скачивание GeoSite.dat (RoscomVPN)…"
-        kv "URL" "${GEOSITE_URL:-https://github.com/hydraponique/roscomvpn-geosite/releases/latest/download/geosite.dat}"
-        curl -fL --progress-bar -o "$D_BUILD_DIR/GeoSite.dat" \
-            "${GEOSITE_URL:-https://github.com/hydraponique/roscomvpn-geosite/releases/latest/download/geosite.dat}" \
+        kv "URL" "${GEOSITE_URL}"
+        curl -fL --progress-bar -o "$D_BUILD_DIR/GeoSite.dat" "${GEOSITE_URL}" \
             || fail "Не удалось скачать GeoSite.dat (обязателен, category-ru)"
         ok "GeoSite.dat скачан"
     fi
@@ -1377,15 +1462,41 @@ ensure_geodata_d() {
             || warn "Не удалось скачать geoip.metadb (GEOIP,RU использует mmdb по умолчанию)"
     fi
 
-    # cn/ru CIDR — по возможности, иначе D скачает сам
+    # cn/ru CIDR — проверяем кэш и скачиваем атомарно только непустой список.
     for f in cn_cidr.txt ru_cidr.txt; do
-        if [[ -f "$BUILD_DIR/C/$f" ]]; then
+        if cidr_file_has_entries "$BUILD_DIR/C/$f"; then
             cp "$BUILD_DIR/C/$f" "$D_BUILD_DIR/$f"
             ok "$f <- build/C/$f"
-        elif [[ -f "$D_BUILD_DIR/$f" ]]; then
+        elif cidr_file_has_entries "$D_BUILD_DIR/$f"; then
             ok "$f <- $D_BUILD_DIR/$f (кэш)"
         else
-            warn "Нет build/C/$f и $D_BUILD_DIR/$f — D скачает сам при install"
+            local url fallback_url="" tmp="$D_BUILD_DIR/.$f.download.$$" downloaded=false last_candidate=""
+            case "$f" in
+                cn_cidr.txt) url="${URL_CN}" ;;
+                ru_cidr.txt)
+                    url="${URL_RU}"
+                    fallback_url="https://raw.githubusercontent.com/ipverse/rir-ip/master/country/ru/ipv4-aggregated.txt"
+                    ;;
+            esac
+            local candidate
+            for candidate in "$url" "$fallback_url"; do
+                [[ -n "$candidate" ]] || continue
+                [[ "$candidate" != "$last_candidate" ]] || continue
+                last_candidate="$candidate"
+                [[ "$candidate" == "$url" ]] || info "Повторная попытка $f через резервный источник"
+                info "Скачивание $f: $candidate"
+                if curl -fL --progress-bar -o "$tmp" "$candidate" \
+                    && cidr_file_has_entries "$tmp"; then
+                    mv -f "$tmp" "$D_BUILD_DIR/$f"
+                    ok "$f скачан ($(wc -l < "$D_BUILD_DIR/$f") строк)"
+                    downloaded=true
+                    break
+                fi
+                rm -f "$tmp"
+                warn "Источник не вернул корректный CIDR-список: $candidate"
+            done
+            [[ "$downloaded" == true ]] \
+                || warn "Не удалось получить $f — D будет работать без этого списка"
         fi
     done
 }
@@ -1425,8 +1536,8 @@ make_D_installer() (
     cp "$PROJECT_ROOT/scripts/D-test.sh"          "$stage/D-install/D-test.sh"
     cp "$D_BUILD_DIR/GeoSite.dat"             "$stage/D-install/geosite.dat"
     [[ -f "$D_BUILD_DIR/geoip.metadb" ]]   && cp "$D_BUILD_DIR/geoip.metadb"  "$stage/D-install/"
-    [[ -f "$D_BUILD_DIR/cn_cidr.txt" ]]    && cp "$D_BUILD_DIR/cn_cidr.txt"   "$stage/D-install/"
-    [[ -f "$D_BUILD_DIR/ru_cidr.txt" ]]    && cp "$D_BUILD_DIR/ru_cidr.txt"   "$stage/D-install/"
+    cidr_file_has_entries "$D_BUILD_DIR/cn_cidr.txt" && cp "$D_BUILD_DIR/cn_cidr.txt" "$stage/D-install/"
+    cidr_file_has_entries "$D_BUILD_DIR/ru_cidr.txt" && cp "$D_BUILD_DIR/ru_cidr.txt" "$stage/D-install/"
 
     [[ -f "${TUNNEL_KEY_LOCAL}" && -f "${TUNNEL_KEY_LOCAL}.pub" ]] \
         || fail "Нет ключа D->C: ${TUNNEL_KEY_LOCAL}"
@@ -1519,25 +1630,32 @@ authorize_tunnel_key_on_c() {
     local prefix
     prefix=$(_remote_prefix "$target")
 
-    if "${SSH[@]}" "$target" "grep -qxF $(quote_shell "$restricted") \"\$HOME/.ssh/authorized_keys\" 2>/dev/null"; then
-        skip "ключ уже авторизован на C"
-        return 0
-    fi
-
-    info "добавляю публичную часть ключа на C ($target)"
-    "${SSH[@]}" "$target" "
+    local remote_cmd
+    remote_cmd="
         set -e
         umask 077
-        mkdir -p \"\$HOME/.ssh\"
-        chmod 700 \"\$HOME/.ssh\"
-        touch \"\$HOME/.ssh/authorized_keys\"
-        chmod 600 \"\$HOME/.ssh/authorized_keys\"
-        grep -qxF $(quote_shell "$restricted") \"\$HOME/.ssh/authorized_keys\" \
-            || ${prefix} tee -a \"\$HOME/.ssh/authorized_keys\" <<'__KEY_EOF__'
-$(printf '%s\n' "$restricted")
-__KEY_EOF__
-    " || fail "Не удалось авторизовать ключ на C"
-    ok "ключ авторизован на C"
+        ${prefix} mkdir -p \"\$HOME/.ssh\"
+        ${prefix} chmod 700 \"\$HOME/.ssh\"
+        ${prefix} touch \"\$HOME/.ssh/authorized_keys\"
+        ${prefix} chmod 600 \"\$HOME/.ssh/authorized_keys\"
+        if ! ${prefix} grep -qxF $(quote_shell "$restricted") \"\$HOME/.ssh/authorized_keys\" 2>/dev/null; then
+            printf '%s\\n' $(quote_shell "$restricted") | ${prefix} tee -a \"\$HOME/.ssh/authorized_keys\" >/dev/null
+        fi
+    "
+    local attempt
+    for attempt in 1 2 3; do
+        info "попытка авторизации ключа на C ($target), $attempt/3"
+        if "${SSH[@]}" "$target" "$remote_cmd"; then
+            ok "ключ авторизован на C"
+            return 0
+        fi
+        if [[ "$attempt" != 3 ]]; then
+            warn "SSH к C не прошёл; повтор через $((attempt * 2)) с"
+            sleep "$((attempt * 2))"
+        fi
+    done
+    warn "Не удалось авторизовать ключ D->C на C после 3 попыток"
+    return 1
 }
 
 # ------------------------------------------------------------------------------
@@ -1561,7 +1679,8 @@ build_D() {
     export DIR="$DIR_D" USER="root"
     render_plain "$PROJECT_ROOT/template/mihomo-tproxy.service.j3" "$D_BUILD_DIR/mihomo.service"  "$PARAMS_ENV"
 
-    export TUNNEL_KEY="${TUNNEL_KEY:-/root/.ssh/id_ed25519_tunnel}"
+    TUNNEL_KEY="$(resolve_tunnel_key_path "$INSTANCE_ID")"
+    export TUNNEL_KEY
     export TUNNEL_C_USER="${TUNNEL_C_USER:-root}"
     export TUNNEL_C_PORT="${TUNNEL_C_PORT:-22}"
     export TUNNEL_REMOTE_PORT="${TUNNEL_REMOTE_PORT:-2222}"
@@ -1681,8 +1800,11 @@ deploy_A() {
         return 0
     fi
     local host="${IP_A}"
+    local arch="${ARCH_A:-amd64}"
     CHANGED=false
+    deploy_file "$host" "$(kernel_path "$arch")" "/usr/local/bin/mihomo" 0755
     deploy_file "$host" "$BUILD_DIR/A/config.yaml" "$DIR_A/config.yaml" 0644
+    ensure_kernel_symlink "$host" "$DIR_A"
     if [[ "$CHANGED" == true ]]; then
         restart_service "$host" "mihomo"
     else
@@ -1702,6 +1824,7 @@ deploy_B() {
 
     deploy_file "$host" "$(kernel_path "$arch")"      "/usr/local/bin/mihomo"              0755
     deploy_file "$host" "$BUILD_DIR/B/config.yaml"    "$DIR_B/config.yaml"                 0644
+    ensure_kernel_symlink "$host" "$DIR_B"
     deploy_file "$host" "$BUILD_DIR/B/mihomo.service" "/etc/systemd/system/mihomo.service" 0644
 
     if [[ "$CHANGED" == true ]]; then
@@ -1728,6 +1851,7 @@ deploy_C() {
 
     deploy_file "$host" "$(kernel_path "$arch")" "/usr/local/bin/mihomo" 0755
     deploy_file "$host" "$BUILD_DIR/C/config.yaml" "$DIR_C/config.yaml" 0644
+    ensure_kernel_symlink "$host" "$DIR_C"
     deploy_file "$host" "$BUILD_DIR/C/mihomo.service" "/etc/systemd/system/mihomo.service" 0644
 
     local prefix
@@ -1784,11 +1908,16 @@ deploy_C() {
 }
 
 # ------------------------------------------------------------------------------
-# Деплой D (через ProxyCommand C: localhost:REMOTE_PORT_D)
+# Деплой D (прямой SSH с fallback через ProxyCommand C)
 # ------------------------------------------------------------------------------
 deploy_D() {
-    step "Деплой экземпляра $INSTANCE_ID типа D (через ProxyCommand C)"
+    step "Деплой экземпляра $INSTANCE_ID типа D (прямой SSH, fallback через C)"
     load_instance_params || fail "Не удалось загрузить параметры экземпляра $INSTANCE_ID"
+
+    if ! grep -Fxq "TUNNEL_KEY=$TUNNEL_KEY" "$D_BUILD_DIR/D-config" \
+        || ! grep -Fq "ExecStart=/usr/bin/ssh -i $TUNNEL_KEY " "$D_BUILD_DIR/tunnel.service"; then
+        fail "Артефакты $D_BUILD_DIR устарели для TUNNEL_KEY=$TUNNEL_KEY; выполните build-servers.sh D --instance $INSTANCE_ID --build --deploy"
+    fi
 
     : "${IP_C:?IP_C не задан}"
     if [[ "$INSTANCE_ID" == "D" ]]; then
@@ -1798,23 +1927,45 @@ deploy_D() {
     fi
     [[ -f "$TUNNEL_KEY_LOCAL" ]] || fail "Нет ключа D->C: $TUNNEL_KEY_LOCAL (сначала: build-servers.sh D --build)"
 
-    authorize_tunnel_key_on_c
-
     local tunnel_host="${TUNNEL_C_HOST:-$IP_C}"
     local tunnel_user="${TUNNEL_C_USER:-root}"
     local tunnel_port="${TUNNEL_C_PORT:-22}"
     local remote_port="${TUNNEL_REMOTE_PORT:-2222}"
     local jump_user="${JUMP_D_USER:-root}"
 
-    local proxy="ssh -p $tunnel_port -o BatchMode=yes -o StrictHostKeyChecking=accept-new $tunnel_user@$tunnel_host -W %h:%p"
-    local SSH_D=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o "ProxyCommand=$proxy" -p "$remote_port")
-    local SCP_D=(scp -q -o BatchMode=yes -o ConnectTimeout=10 -o "ProxyCommand=$proxy" -P "$remote_port")
-    local target_D="${jump_user}@localhost"
+    # local proxy="ssh -p $tunnel_port -o BatchMode=yes -o StrictHostKeyChecking=accept-new $tunnel_user@$tunnel_host -W %h:%p"
+    # local SSH_D=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o "ProxyCommand=$proxy" -p "$remote_port")
+    # local SCP_D=(scp -q -o BatchMode=yes -o ConnectTimeout=10 -o "ProxyCommand=$proxy" -P "$remote_port")
+    # local target_D="${jump_user}@localhost"
 
-    if ! "${SSH_D[@]}" "$target_D" true 2>/dev/null; then
-        fail "SSH D через ProxyCommand C не работает. Сначала bootstrap: на D выполнить 'curl -fsSL <URL>.run | sh' (URL из --publish)"
+    # if ! "${SSH_D[@]}" "$target_D" true 2>/dev/null; then
+    #     fail "SSH D через ProxyCommand C не работает. Сначала bootstrap: на D выполнить 'curl -fsSL <URL>.run | sh' (URL из --publish)"
+    # fi
+    # ok "A -> C -> D OK"
+
+    # --- Выбор маршрута: прямой SSH -> fallback ProxyCommand C ---
+    local ssh_direct=(ssh -o BatchMode=yes -o ConnectTimeout=10)
+    local target_direct
+    target_direct="$(ssh_target "$IP_D")"
+
+    local proxy="ssh -p $tunnel_port -o BatchMode=yes -o StrictHostKeyChecking=accept-new $tunnel_user@$tunnel_host -W %h:%p"
+    local ssh_via_c=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o "ProxyCommand=$proxy" -p "$remote_port")
+    local target_via_c="${jump_user}@localhost"
+
+    local SSH_D SCP_D target_D
+    if "${ssh_direct[@]}" "$target_direct" true 2>/dev/null; then
+        SSH_D=("${ssh_direct[@]}")
+        SCP_D=(scp -q -o BatchMode=yes -o ConnectTimeout=10)
+        target_D="$target_direct"
+        ok "D ($INSTANCE_ID): прямой SSH ($IP_D)"
+    elif "${ssh_via_c[@]}" "$target_via_c" true 2>/dev/null; then
+        SSH_D=("${ssh_via_c[@]}")
+        SCP_D=(scp -q -o BatchMode=yes -o ConnectTimeout=10 -o "ProxyCommand=$proxy" -P "$remote_port")
+        target_D="$target_via_c"
+        ok "D ($INSTANCE_ID): SSH через ProxyCommand C"
+    else
+        fail "D ($INSTANCE_ID): недоступен ни напрямую ($IP_D), ни через ProxyCommand C. Проверьте sshd на D и tunnel.service, либо выполните bootstrap (--publish + curl | sh / D-setup.sh)"
     fi
-    ok "A -> C -> D OK"
 
     CHANGED=false
     local arch="${ARCH_D:-amd64}"
@@ -1839,11 +1990,21 @@ deploy_D() {
         return 0
     }
 
+    deploy_file_d "$TUNNEL_KEY_LOCAL" "$TUNNEL_KEY" 0600
+    deploy_file_d "${TUNNEL_KEY_LOCAL}.pub" "${TUNNEL_KEY}.pub" 0644
     deploy_file_d "$(kernel_path "$arch")" "/usr/local/bin/mihomo" 0755
+    if ! "${SSH_D[@]}" "$target_D" "test -L '$DIR_D/mihomo' && [ \"\$(readlink '$DIR_D/mihomo')\" = /usr/local/bin/mihomo ]"; then
+        "${SSH_D[@]}" "$target_D" "mkdir -p '$DIR_D' && ln -sfn /usr/local/bin/mihomo '$DIR_D/mihomo'" \
+            || { warn "не удалось создать симлинк $DIR_D/mihomo"; return 1; }
+        CHANGED=true
+        ok "D: $DIR_D/mihomo -> /usr/local/bin/mihomo"
+    fi
     deploy_file_d "$D_BUILD_DIR/config.yaml" "$DIR_D/config.yaml" 0644
     deploy_file_d "$D_BUILD_DIR/.env" "$DIR_D/.env" 0600
     deploy_file_d "$D_BUILD_DIR/D-config" "$DIR_D/D-config" 0644
     deploy_file_d "$D_BUILD_DIR/GeoSite.dat" "$DIR_D/GeoSite.dat" 0644
+    cidr_file_has_entries "$D_BUILD_DIR/cn_cidr.txt" && deploy_file_d "$D_BUILD_DIR/cn_cidr.txt" "$DIR_D/cn_cidr.txt" 0644
+    cidr_file_has_entries "$D_BUILD_DIR/ru_cidr.txt" && deploy_file_d "$D_BUILD_DIR/ru_cidr.txt" "$DIR_D/ru_cidr.txt" 0644
         # entrypoint.sh + lib — без них не обновляется nftables
     deploy_file_d "$PROJECT_ROOT/deploy/scripts/entrypoint.sh" "$DIR_D/scripts/entrypoint.sh" 0755
     deploy_file_d "$PROJECT_ROOT/deploy/lib/env.sh" "$DIR_D/lib/env.sh" 0644
@@ -1855,13 +2016,40 @@ deploy_D() {
     "${SSH_D[@]}" "$target_D" "mihomo -t -d '$DIR_D' -f '$DIR_D/config.yaml'" \
         || fail "mihomo -t на D не прошёл"
 
+    local tunnel_authorized=true
+    authorize_tunnel_key_on_c || tunnel_authorized=false
+
     if [[ "$CHANGED" == true ]]; then
-        info "systemctl restart mihomo.service на D"
-        "${SSH_D[@]}" "$target_D" "systemctl daemon-reload && systemctl restart mihomo.service && systemctl is-active --quiet mihomo.service" \
-            || fail "mihomo.service на D не перезапустился"
-        ok "mihomo.service перезапущен"
+        info "systemctl daemon-reload + enable/restart служб на D"
     else
-        skip "D: изменений нет"
+        info "Проверка служб D; файловых изменений нет"
+    fi
+    "${SSH_D[@]}" "$target_D" "
+        set -e
+        systemctl daemon-reload
+        systemctl enable mihomo.service
+        systemctl enable tunnel.service
+        if [ \"$CHANGED\" = true ]; then
+            systemctl restart mihomo.service
+            systemctl is-active --quiet mihomo.service || { echo 'mihomo.service не активен'; exit 1; }
+        fi
+        if [ \"$tunnel_authorized\" = true ]; then
+            systemctl restart tunnel.service
+            sleep 2
+            tunnel_state=\$(systemctl show --property=ActiveState --value tunnel.service)
+            tunnel_substate=\$(systemctl show --property=SubState --value tunnel.service)
+            if [ \"\$tunnel_state\" != active ] || [ \"\$tunnel_substate\" != running ]; then
+                echo \"tunnel.service не запущен (ActiveState=\$tunnel_state, SubState=\$tunnel_substate)\"
+                exit 1
+            fi
+        else
+            echo 'tunnel.service не перезапущен: ключ D->C не авторизован на C'
+        fi
+    " || { "${SSH_D[@]}" "$target_D" "journalctl -u mihomo.service -n 40 --no-pager; journalctl -u tunnel.service -n 20 --no-pager 2>/dev/null || true" >&2; fail "Службы на D не запустились"; }
+    if [[ "$tunnel_authorized" == true ]]; then
+        ok "mihomo.service проверен; tunnel.service перезапущен"
+    else
+        fail "Файлы D развернуты, mihomo.service перезапущен при наличии изменений, но ключ D->C не авторизован на C. Исправьте SSH-доступ к C и повторите deploy"
     fi
 }
 
@@ -1946,4 +2134,6 @@ main() {
     fi
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

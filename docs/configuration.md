@@ -16,7 +16,7 @@
 | `MIHOMO_SECRET` | — | Ключ панели управления. Пусто = доступ только с `127.0.0.1` |
 | `CONFIG_URL` | — | URL подписки |
 | `SKIP_CNIP` | `true` | Обход китайских IP |
-| `SKIP_RUIP` | `false` | Обход российских IP |
+| `SKIP_RUIP` | `false` (в шаблоне D — `true`) | Обход российских IP |
 | `QUIC` | `true` | Разрешить QUIC |
 | `LOCAL_LOOPBACK_PROXY` | `false` | Прозрачный прокси для локального трафика |
 | `PORT` | `8000` | Порт веб-панели |
@@ -25,7 +25,7 @@
 | `DOWNLOAD_DOH_SERVERS` | `dns.alidns.com:223.5.5.5 cloudflare-dns.com:1.1.1.1` | DoH-серверы |
 | `DOWNLOAD_PROGRESS` | `auto` | `auto`, `bar`, `off` |
 | `CN_CIDR_URL` | gaoyifan/... | Источник китайских IP |
-| `RU_CIDR_URL` | herrbischoff/... | Источник российских IP |
+| `RU_CIDR_URL` | ipverse/... | Источник российских IP |
 
 ## Переопределения конфигурации
 

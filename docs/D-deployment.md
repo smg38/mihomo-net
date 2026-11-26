@@ -105,6 +105,12 @@ KEYS_DIR_REMOTE=/opt/mihomo/keys
 D_INSTALL_TTL=28800             # 8 часов
 ```
 
+Общий `TUNNEL_KEY` используется экземпляром `D`. Для других экземпляров
+путь по умолчанию отдельный: `/root/.ssh/id_ed25519_tunnel_<ID>`. Его можно
+переопределить в `build/instances/<ID>.env`. Деплой устанавливает ключ
+экземпляра на D; для обновления сгенерированных unit-файлов запускайте:
+`scripts/build-servers.sh D --instance <ID> --build --deploy`.
+
 `USERS_D` **не нужен** — прозрачный режим, пользователи ничего не настраивают.
 
 Ключи (`UUID_D`, `UUID_DC`, `UUID_DB`, `PRIVATE_KEY_D`, `PUBLIC_KEY_D`,
@@ -129,7 +135,8 @@ D_INSTALL_TTL=28800             # 8 часов
 5. `cn_cidr.txt` / `ru_cidr.txt`:
    - приоритет: `build/C/cn_cidr.txt` / `build/C/ru_cidr.txt`;
    - fallback: `build/D/…`;
-   - fallback: скачать с `CN_CIDR_URL` / `RU_CIDR_URL` в `build/D/…`.
+   - иначе скачать с `CN_CIDR_URL` / `RU_CIDR_URL` во временный файл и заменить кэш только после проверки CIDR;
+   - при ошибке `RU_CIDR_URL` для RU используется резервный источник ipverse.
 6. Рендер (с `GEO_MODE` в окружении):
    - `build/D/config.yaml` ← `template/config_D.yaml.j3` (с `{% if GEO_MODE == "local" %}`)
    - `build/D/mihomo.service` ← `template/mihomo-tproxy.service.j3`
@@ -279,7 +286,7 @@ sh /tmp/D-install.run --tunnel-key /tmp/D-tunnel.key
    - `$DIR_D/.env` (0600)
    - `$DIR_D/GeoSite.dat` (0644) — **обязательно**
    - `$DIR_D/geoip.metadb` (0644) — если есть
-   - `$DIR_D/cn_cidr.txt`, `$DIR_D/ru_cidr.txt` (0644) — если есть; иначе качает через `lib/http.sh`
+   - `$DIR_D/cn_cidr.txt`, `$DIR_D/ru_cidr.txt` (0644) — если есть; без файла соответствующий список обхода не применяется
    - `/etc/systemd/system/mihomo.service` (0644)
    - `/etc/systemd/system/tunnel.service` (0644)
    - `$DIR_D/D-config` (0644)
@@ -291,6 +298,7 @@ sh /tmp/D-install.run --tunnel-key /tmp/D-tunnel.key
 6. Проверяет `GatewayPorts no` на C.
 7. `systemctl daemon-reload && systemctl enable --now tunnel.service`.
 8. `systemctl enable --now mihomo.service`.
+   При запуске entrypoint включает `net.ipv4.ip_forward=1` и сохраняет настройку в `/etc/sysctl.d/99-mihomo-ip-forward.conf`.
 9. **Тесты работоспособности:**
    - `systemctl is-active tunnel.service` — OK?
    - `systemctl is-active mihomo.service` — OK?
@@ -500,7 +508,7 @@ TUNNEL_C_HOST=94.232.248.179
 TUNNEL_C_USER=root
 TUNNEL_C_PORT=22
 TUNNEL_REMOTE_PORT=2223
-TUNNEL_KEY=/root/.ssh/id_ed25519_tunnel
+TUNNEL_KEY=/root/.ssh/id_ed25519_tunnel_D2
 ```
 
 Для всех экземпляров на одном C значение `TUNNEL_REMOTE_PORT` должно быть

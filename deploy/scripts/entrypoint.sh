@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Версия 3.3.0   2026.11.07  @smg38
+# Версия 3.3.1   2026.11.16  @smg38
 #
 # Точка входа Mihomo.
 #
@@ -170,10 +170,35 @@ require_net_tools() {
     done
 }
 
-check_ip_forward() {
-    if [ "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || echo 1)" != "1" ]; then
-        warn "net.ipv4.ip_forward=0: трафик клиентов за этим хостом проксироваться не будет"
+ensure_ip_forward() {
+    local sysctl_conf=/etc/sysctl.d/99-mihomo-ip-forward.conf
+    local current
+    current="$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || echo 0)"
+
+    mkdir -p /etc/sysctl.d
+    if ! printf '%s\n' 'net.ipv4.ip_forward=1' > "$sysctl_conf"; then
+        err "Не удалось сохранить net.ipv4.ip_forward=1 в $sysctl_conf"
+        return 1
     fi
+
+    if [ "$current" != "1" ]; then
+        log "Включаю net.ipv4.ip_forward=1"
+    fi
+    if have sysctl; then
+        if ! sysctl -w net.ipv4.ip_forward=1 >/dev/null; then
+            err "Не удалось применить net.ipv4.ip_forward=1"
+            return 1
+        fi
+    elif ! printf '1\n' > /proc/sys/net/ipv4/ip_forward; then
+        err "Не удалось применить net.ipv4.ip_forward=1"
+        return 1
+    fi
+
+    if [ "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || echo 0)" != "1" ]; then
+        err "net.ipv4.ip_forward остался выключен после настройки"
+        return 1
+    fi
+    log "net.ipv4.ip_forward=1 (сохранено в $sysctl_conf)"
 }
 
 test_config() {
@@ -396,7 +421,7 @@ cmd_setup() {
     fi
     require_root
     require_net_tools
-    check_ip_forward
+    ensure_ip_forward
     setup_routing
     setup_nftables
 }
@@ -475,7 +500,7 @@ cmd_run() {
 
     require_root
     require_net_tools
-    check_ip_forward
+    ensure_ip_forward
 
     # Убираем хвосты прошлого запуска, чтобы ядро стартовало с чистой сетью
     clean_nftables
