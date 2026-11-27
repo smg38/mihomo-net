@@ -101,7 +101,6 @@ if [[ "$remote_command" == *'tar -xf'* && "$TEST_CASE" = checksum-failure ]]; th
 fi
 exec bash -c "$remote_command"
 `)
-			writeDeploymentFixture(t, filepath.Join(bin, "mise"), "#!/bin/bash\nshift 2\nexec \"$@\"\n")
 			writeDeploymentFixture(t, filepath.Join(bin, "go"), `#!/bin/bash
 set -eu
 printf 'build %s %s %s %s %s\n' "$GOOS" "$GOARCH" "$CGO_ENABLED" "$GOTOOLCHAIN" "$GOAMD64" >> "$TEST_LOG"

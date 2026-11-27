@@ -34,7 +34,7 @@ func acquireUpdateLock(dir string) (*updateLock, error) {
 	if _, err = os.Stat(filepath.Join(stateDir, "deployment.pending")); !errors.Is(err, os.ErrNotExist) {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		f.Close()
-		return nil, errors.New("Предыдущая публикация ещё не восстановлена, повторно выполните mise run publish")
+		return nil, errors.New("Предыдущая публикация ещё не восстановлена; повторно запустите ./scripts/publish.sh --force с машины разработки")
 	}
 	return &updateLock{file: f}, nil
 }

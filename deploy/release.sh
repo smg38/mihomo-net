@@ -173,7 +173,7 @@ if [ -f "$pending" ]; then
         stage_dir="$old_stage"
         phase=interrupted
         if ! rollback_release; then
-            echo '[Публикация] Автоматическое восстановление не удалось; используйте mise run publish -- --force для сохранения старого пакета восстановления и переустановки' >&2
+            echo '[Публикация] Автоматическое восстановление не удалось; используйте ./scripts/publish.sh --force для сохранения старого пакета восстановления и переустановки' >&2
             rm -rf "$new_stage"; recovery_failed=true; exit 1
         fi
         rm -f "$pending"

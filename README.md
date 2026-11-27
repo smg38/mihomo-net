@@ -65,9 +65,8 @@ wget https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 \
 ```bash
 git clone https://github.com/smg38/mihomo-net.git
 cd mihomo-net
-# https://mise.jdx.dev/getting-started.html
-mise trust
-mise install
+# Установите Go 1.27.1 или новее (версия указана в go.mod).
+go version
 cp .env.template .env
 ```
 
@@ -79,9 +78,9 @@ cp .env.template .env
 ### 2. Публикация на сервер
 
 ```bash
-mise run publish -- --build-only   # только обнаружение и локальная сборка
-mise run publish                   # обнаружение, сборка, загрузка, установка
-mise run publish -- --force        # пропустить восстановление старой публикации
+./scripts/publish.sh --build-only   # только обнаружение и локальная сборка
+./scripts/publish.sh                # обнаружение, сборка, загрузка, установка
+./scripts/publish.sh --force        # пропустить восстановление старой публикации
 ```
 
 ### 3. Доступ к панели
@@ -105,7 +104,7 @@ http://<IP-сервера>:8000
 | [docs/clients.md](docs/clients.md) | Импорт подписки на клиентах |
 | [docs/architecture.md](docs/architecture.md) | Структура проекта и компоненты |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Устранение неполадок |
-| [docs/development.md](docs/development.md) | `mise`, тесты, локальная сборка, приёмка |
+| [docs/development.md](docs/development.md) | Go, тесты, локальная сборка, приёмка |
 
 ---
 

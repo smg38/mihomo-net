@@ -70,7 +70,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 ```bash
 export MIHOMO_TEST_BINARY=/абсолютный/путь/к/mihomo
 export YQ_TEST_BINARY=/абсолютный/путь/к/yq
-mise run test
+go test -race ./...
 ```
 
 Обращается к локальной тестовой HTTPS-точке через реальный Mihomo,

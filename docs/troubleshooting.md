@@ -38,7 +38,7 @@ ls -la /opt/mihomo/
 **Решение:**
 
 ```bash
-mise run publish -- --force
+./scripts/publish.sh --force
 ```
 
 Сохраняет старый пакет по исходному пути, пропускает восстановление,

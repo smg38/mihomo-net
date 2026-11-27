@@ -18,7 +18,7 @@ MANAGER_BINARY="$2"
 FORCE_CORE_INSTALL="${MIHOMO_FORCE_CORE_INSTALL:-false}"
 case "$FORCE_CORE_INSTALL" in true|false) ;; *) error 'Недопустимый параметр принудительной установки ядра' ;; esac
 case "$MODE" in --prepare|--apply) ;; *) error 'Недопустимая стадия установки' ;; esac
-[ -x "$MANAGER_BINARY" ] && [ -f "$MANAGER_BINARY" ] || error 'Отсутствует исполняемый менеджер, перезапустите mise run publish'
+[ -x "$MANAGER_BINARY" ] && [ -f "$MANAGER_BINARY" ] || error 'Отсутствует исполняемый менеджер; повторите публикацию с машины разработки командой ./scripts/publish.sh'
 configure_target "$(uname -s)" "$(uname -m)" "$(uname -r)" || error 'Целевая среда не поддерживается'
 version=$("$MANAGER_BINARY" --version) || error 'Менеджер не может работать в целевой среде'
 [[ "$version" == mihomo-manager\ go*\ "$TARGET_GOOS/$TARGET_GOARCH" ]] || error 'Несовпадение архитектуры или версии менеджера'

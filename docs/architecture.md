@@ -20,9 +20,9 @@ mihomo-net/
 │   └── systemd/*.service.in     # Шаблоны unit-файлов
 ├── tests/deployment/            # Независимые тесты публикации
 ├── docs/                        # Документация
+├── .github/workflows/           # Проверки и сборки CI
 ├── .env.template
-├── go.mod
-└── mise.toml
+└── go.mod                       # Модуль и минимальная версия Go
 ```
 
 `cmd` зависит от `internal/manager`. Внутренняя реализация менеджера

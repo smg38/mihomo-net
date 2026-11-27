@@ -22,7 +22,7 @@ log_error() {
 }
 
 usage() {
-    printf 'использование: mise run publish -- [--build-only | --force]\n'
+    printf 'использование: ./scripts/publish.sh [--build-only | --force]\n'
     printf '  --build-only  Обнаруживать цели и выполнять сборку только локально.\n'
     printf '  --force       Сохраните старый пакет восстановления, пропустите автоматическое восстановление невыпущенной версии и выполните переустановку.\n'
 }
@@ -54,7 +54,7 @@ load_env_file .env || handle_error "Не найдено .env ，пожалуйс
 [[ "${REMOTE_USER:-}" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || handle_error "REMOTE_USER 无效"
 [[ "${REMOTE_HOST:-}" =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]] || handle_error "REMOTE_HOST 无效"
 [[ "${REMOTE_DIR:-}" == /* && "$REMOTE_DIR" != / && "$REMOTE_DIR" != *$'\n'* ]] || handle_error "REMOTE_DIR Должен быть абсолютный путь к некорневому каталогу."
-for cmd in ssh tar mise; do
+for cmd in ssh tar go; do
     command -v "$cmd" >/dev/null || handle_error "Отсутствует локальная команда: $cmd"
 done
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10)
@@ -84,12 +84,7 @@ cleanup() { rm -rf "$build_dir"; }
 trap cleanup EXIT
 artifact="$PWD/.tmp/mihomo-manager-$TARGET_GOOS-$TARGET_GOARCH"
 [ "$TARGET_GOARCH" != arm ] || artifact="$artifact-${TARGET_GOARM%%,*}"
-log_info "Использовать mise управление Go в локальной кросс-компиляции..."
-# Явно ограничьте набор команд, чтобы избежать наследования параметров оптимизации производительности машины разработки.
-
-# mise exec -- env GOTOOLCHAIN=local CGO_ENABLED=0 GOOS="$TARGET_GOOS" GOARCH="$TARGET_GOARCH" \
-#     GOAMD64=v1 GOARM64=v8.0 GOARM="$TARGET_GOARM" GO386=softfloat \
-#     go build -trimpath -ldflags "-w -s" -o "$build_dir/mihomo-manager" ./cmd/mihomo-manager || handle_error "Локальная кросс-компиляция не удалась"
+log_info "Локальная кросс-компиляция менеджера..."
 env GOTOOLCHAIN=local CGO_ENABLED=0 GOOS="$TARGET_GOOS" GOARCH="$TARGET_GOARCH" \
     GOAMD64=v1 GOARM64=v8.0 GOARM="$TARGET_GOARM" GO386=softfloat \
     go build -trimpath -ldflags "-w -s" -o "$build_dir/mihomo-manager" ./cmd/mihomo-manager \
