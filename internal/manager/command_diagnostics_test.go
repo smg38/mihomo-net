@@ -27,7 +27,7 @@ func TestCommandTailRetainsExactSuffixAcrossWrites(t *testing.T) {
 		}
 		got := tail.details()
 		if len(all) > maxCommandDiagnostics {
-			if !strings.Contains(got, "Усечено") || !strings.HasSuffix(got, string(all[len(all)-maxCommandDiagnostics:])) {
+			if !strings.Contains(got, "усечено") || !strings.HasSuffix(got, string(all[len(all)-maxCommandDiagnostics:])) {
 				t.Fatal("tail differs from exact suffix")
 			}
 		} else if !strings.HasSuffix(got, string(all)) {
@@ -60,7 +60,7 @@ func TestDiagnosticCommandBoundsLargeOutputWithoutTruncatingOriginalStream(t *te
 	var output bytes.Buffer
 	cmd := exec.CommandContext(ctx, "bash", "-c", "printf '%100000s' ''; printf '\nfinal error: subscription download failed\n' >&2; exit 1")
 	err := runDiagnosticCommand(ctx, "Готов подписаться", cmd, &output)
-	if err == nil || !strings.Contains(err.Error(), "Усечено") || !strings.Contains(err.Error(), "final error: subscription download failed") {
+	if err == nil || !strings.Contains(err.Error(), "усечено") || !strings.Contains(err.Error(), "final error: subscription download failed") {
 		t.Fatalf("missing bounded failure details: %v", err)
 	}
 	if len(err.Error()) > maxCommandDiagnostics+512 || output.Len() < 100000 {
@@ -105,7 +105,7 @@ func TestPreparationCommandFailureReachesPersistedTaskAndHTTPStatus(t *testing.T
 	if err := os.Mkdir(filepath.Join(u.dir, "scripts"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/bash\nprintf '[下载] https://example.invalid/sub?token=example\\n'\nprintf 'curl: (6) Could not resolve host: example.invalid\\n' >&2\nprintf '[ERROR] 订阅下载失败，当前配置保持不变\\n'\nexit 1\n"
+	script := "#!/bin/bash\nprintf '[Загрузка] https://example.invalid/sub?token=example（начало）\\n'\nprintf 'curl: (6) Could not resolve host: example.invalid\\n' >&2\nprintf '[ERROR] Загрузка подписки не удалась, текущая конфигурация не изменена\\n'\nexit 1\n"
 	if err := os.WriteFile(filepath.Join(u.dir, "scripts", "update.sh"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestPreparationCommandFailureReachesPersistedTaskAndHTTPStatus(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Не удалось подготовить конфигурацию-кандидат.", "update.sh --prepare", "Could not resolve host", "https://example.invalid/sub?token=example", "Загрузка подписки не удалась"} {
+	for _, want := range []string{"подготовка конфигурации-кандидата не удалась", "update.sh --prepare", "Could not resolve host", "https://example.invalid/sub?token=example", "Загрузка подписки не удалась"} {
 		if !strings.Contains(status.Message, want) {
 			t.Fatalf("status missing %q: %s", want, status.Message)
 		}

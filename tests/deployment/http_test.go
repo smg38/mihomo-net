@@ -77,10 +77,10 @@ printf complete > "$output"
 			if (err != nil) != tc.failure {
 				t.Fatalf("error=%v logs=%s", err, logs)
 			}
-			if !strings.HasPrefix(string(logs), "[下载] https://proxy.invalid/https://official.invalid/config?token=sensitive-fixture（开始）\n") {
+			if !strings.HasPrefix(string(logs), "[Загрузка] https://proxy.invalid/https://official.invalid/config?token=sensitive-fixture（начало）\n") {
 				t.Fatalf("missing actual source URL: %s", logs)
 			}
-			if tc.name == "proxy-failure" && !strings.Contains(string(logs), "[下载] https://official.invalid/config?token=sensitive-fixture（开始）\n") {
+			if tc.name == "proxy-failure" && !strings.Contains(string(logs), "[Загрузка] https://official.invalid/config?token=sensitive-fixture（начало）\n") {
 				t.Fatalf("fallback did not identify the new source URL: %s", logs)
 			}
 			data, _ := os.ReadFile(output)
@@ -155,12 +155,12 @@ exit 6
 `)
 	cmd := exec.Command("bash", filepath.Join(deployDir, "scripts", "update.sh"), "--prepare", stage)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "MIHOMO_SOURCE_DIR="+deployDir, "DOWNLOAD_PROGRESS=off", "MIHOMO_UPDATE_INTERNAL=1", "MIHOMO_TEST_KERNEL="+filepath.Join(dir, "mihomo"), "DOWNLOAD_DOH_SERVERS=dns.alidns.com:223.5.5.5 cloudflare-dns.com:1.1.1.1")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "MIHOMO_SOURCE_DIR="+deployDir, "MIHOMO_KERNEL="+filepath.Join(dir, "mihomo"), "DOWNLOAD_PROGRESS=off", "MIHOMO_UPDATE_INTERNAL=1", "DOWNLOAD_DOH_SERVERS=dns.alidns.com:223.5.5.5 cloudflare-dns.com:1.1.1.1")
 	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "订阅下载失败") {
+	if err == nil || !strings.Contains(string(out), "Загрузка подписки не удалась") {
 		t.Fatalf("expected failed subscription: %v %s", err, out)
 	}
-	if !strings.Contains(string(out), "[下载] https://subscription.invalid/private-path-fixture?token=private-fixture（开始）") {
+	if !strings.Contains(string(out), "[Загрузка] https://subscription.invalid/private-path-fixture?token=private-fixture（начало）") {
 		t.Fatalf("subscription download lacks full URL context: %s", out)
 	}
 	active, _ := os.ReadFile(filepath.Join(deployDir, "config.yaml"))

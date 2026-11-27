@@ -41,7 +41,7 @@ done
 		if err := os.Mkdir(filepath.Join(dir, "scripts"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		script := "#!/bin/bash\nprintf '[下载] https://example.invalid/sub?token=example\\n'\nprintf 'curl: (6) Could not resolve host: example.invalid\\n' >&2\nprintf '\033[31m[ERROR] 订阅下载失败，当前配置保持不变\033[0m\\n'\nexit 1\n"
+		script := "#!/bin/bash\nprintf '[Загрузка] https://example.invalid/sub?token=example（начало）\\n'\nprintf 'curl: (6) Could not resolve host: example.invalid\\n' >&2\nprintf '\033[31m[ERROR] Загрузка подписки не удалась, текущая конфигурация не изменена\033[0m\\n'\nexit 1\n"
 		if err := os.WriteFile(filepath.Join(dir, "scripts", "update.sh"), []byte(script), 0700); err != nil {
 			t.Fatal(err)
 		}

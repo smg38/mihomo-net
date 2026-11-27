@@ -16,15 +16,47 @@ check_tunnel_port() {
         -o BatchMode=yes -o ConnectTimeout=10 \
         -o StrictHostKeyChecking=accept-new \
         "$user@$host" \
-        "ss -H -ltn 'sport = :$remote_port'" 2>/dev/null) || return 2
+        "ss -H -ltn 'sport = :$remote_port'") || return 2
     [[ -n "$listener" ]]
 }
 
 check_all_tunnels() {
-    local -a instance_ids=(D)
+    local -a instance_ids=(D) probe_ids=()
+    local -A infos=() ports=() statuses=() listening_ports=()
     local instance_file instance_id config_file info remote_port tunnel_host tunnel_user tunnel_port
     local INFO TUNNEL_REMOTE_PORT TUNNEL_C_HOST TUNNEL_C_USER TUNNEL_C_PORT
-    local status check_status errors=0
+    local status errors=0 probe_host="" probe_user="" probe_port="" listeners
+
+    display_width() {
+        local LC_ALL=C.UTF-8
+        local text="$1" i
+        local width=0
+
+        for (( i=0; i<${#text}; i++)); do
+            (( width++ ))
+        done
+        printf '%d' "$width"
+    }
+
+    pad_field() {
+        local LC_ALL=C.UTF-8
+        local text="$1" width="$2" padding
+        padding=$(( width - $(display_width "$text") ))
+        printf '%s' "$text"
+        if (( padding > 0)); then
+            printf '%*s' "$padding" ""
+        fi
+    }
+
+    print_table_row() {
+        local LC_ALL=C.UTF-8
+        pad_field "$1" 8
+        printf ' '
+        pad_field "$2" 8
+        printf ' '
+        pad_field "$3" 16
+        printf ' %s\n' "$4"
+    }
 
     for instance_file in "$PROJECT_ROOT"/build/instances/*.env; do
         [[ -f "$instance_file" && "$instance_file" != *.keys.env ]] || continue
@@ -34,8 +66,8 @@ check_all_tunnels() {
         instance_ids+=("$instance_id")
     done
 
-    printf '%-8s %-8s %-16s %s\n' "Инстанс" "Порт" "Статус" "INFO"
-    printf '%-8s %-8s %-16s %s\n' "--------" "--------" "----------------" "----"
+    print_table_row "Инстанс" "Порт" "Статус" "INFO"
+    print_table_row "--------" "--------" "----------------" "----"
 
     for instance_id in "${instance_ids[@]}"; do
         INFO=""
@@ -46,7 +78,9 @@ check_all_tunnels() {
         instance_file="$PROJECT_ROOT/build/instances/$instance_id.env"
         if [[ -f "$instance_file" ]]; then
             if ! load_env_file "$instance_file"; then
-                printf '%-8s %-8s %-16s %s\n' "$instance_id" "-" "ОШИБКА" "не удалось прочитать INFO/порт"
+                infos["$instance_id"]="не удалось прочитать INFO/порт"
+                ports["$instance_id"]="-"
+                statuses["$instance_id"]="ОШИБКА"
                 errors=$((errors + 1))
                 continue
             fi
@@ -64,7 +98,9 @@ check_all_tunnels() {
             tunnel_port="${TUNNEL_C_PORT:-22}"
             remote_port="${TUNNEL_REMOTE_PORT:-$remote_port}"
         else
-            printf '%-8s %-8s %-16s %s\n' "$instance_id" "${remote_port:--}" "НЕТ КОНФИГА" "$info"
+            infos["$instance_id"]="$info"
+            ports["$instance_id"]="${remote_port:--}"
+            statuses["$instance_id"]="НЕТ КОНФИГА"
             errors=$((errors + 1))
             continue
         fi
@@ -75,20 +111,59 @@ check_all_tunnels() {
         elif [[ -z "$tunnel_host" ]]; then
             status="ОШИБКА КОНФИГА"
             errors=$((errors + 1))
-        elif check_tunnel_port "$tunnel_host" "$tunnel_user" "$tunnel_port" "$remote_port"; then
-            status="РАБОТАЕТ"
+        elif [[ -z "$probe_host" ]]; then
+            probe_host="$tunnel_host"
+            probe_user="$tunnel_user"
+            probe_port="$tunnel_port"
+            probe_ids+=("$instance_id")
+            ports["$instance_id"]="$remote_port"
+            infos["$instance_id"]="$info"
+            continue
+        elif [[ "$tunnel_host" != "$probe_host" || "$tunnel_user" != "$probe_user" || "$tunnel_port" != "$probe_port" ]]; then
+            status="ОШИБКА C"
+            errors=$((errors + 1))
         else
-            check_status=$?
-            if (( check_status == 1 )); then
-                status="НЕТ"
-                errors=$((errors + 1))
-            else
-                status="ОШИБКА SSH"
-                errors=$((errors + 1))
-            fi
+            probe_ids+=("$instance_id")
+            ports["$instance_id"]="$remote_port"
+            infos["$instance_id"]="$info"
+            continue
         fi
 
-        printf '%-8s %-8s %-16s %s\n' "$instance_id" "${remote_port:--}" "$status" "$info"
+        ports["$instance_id"]="${remote_port:--}"
+        infos["$instance_id"]="$info"
+        statuses["$instance_id"]="$status"
+    done
+
+    if ((${#probe_ids[@]} > 0)); then
+        if listeners=$(ssh -p "$probe_port" \
+            -o BatchMode=yes -o ConnectTimeout=10 \
+            -o StrictHostKeyChecking=accept-new \
+            "$probe_user@$probe_host" "ss -H -ltn"); then
+            while read -r _ _ _ local_address _; do
+                [[ -n "$local_address" ]] || continue
+                listening_ports["${local_address##*:}"]=1
+            done <<< "$listeners"
+
+            for instance_id in "${probe_ids[@]}"; do
+                remote_port="${ports[$instance_id]}"
+                if [[ -n "${listening_ports[$remote_port]:-}" ]]; then
+                    statuses["$instance_id"]="РАБОТАЕТ"
+                else
+                    statuses["$instance_id"]="НЕТ"
+                    errors=$((errors + 1))
+                fi
+            done
+        else
+            for instance_id in "${probe_ids[@]}"; do
+                statuses["$instance_id"]="ОШИБКА SSH"
+                errors=$((errors + 1))
+            done
+        fi
+    fi
+
+    for instance_id in "${instance_ids[@]}"; do
+        print_table_row "$instance_id" "${ports[$instance_id]:--}" \
+            "${statuses[$instance_id]:-ОШИБКА}" "${infos[$instance_id]:-$instance_id}"
     done
 
     (( errors == 0 ))

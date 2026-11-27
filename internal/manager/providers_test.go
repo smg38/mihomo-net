@@ -122,7 +122,7 @@ func TestProviderDownloadLogsFullURL(t *testing.T) {
 			if (err != nil) != failed {
 				t.Fatalf("err=%v logs=%s", err, &logs)
 			}
-			if !strings.HasPrefix(logs.String(), "[下载] https://fixture-user:fixture-pass@provider.invalid/fixture-path?token=fixture-query（开始）\n") {
+			if !strings.HasPrefix(logs.String(), "[Загрузка] https://fixture-user:fixture-pass@provider.invalid/fixture-path?token=fixture-query（начало）\n") {
 				t.Fatalf("missing full provider URL: %s", &logs)
 			}
 			if strings.Contains(logs.String(), "fixture-header") {
@@ -439,7 +439,7 @@ func TestProviderFailurePreservesDownloadAndCacheReasons(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "rule-providers[remote]") || !strings.Contains(err.Error(), url) {
 				t.Fatalf("lost source/reason: %v", err)
 			}
-			if sameSource && !strings.Contains(err.Error(), "同来源缓存") {
+			if sameSource && !strings.Contains(err.Error(), "кэш из того же источника") {
 				t.Fatalf("lost unusable cache context: %v", err)
 			}
 		})

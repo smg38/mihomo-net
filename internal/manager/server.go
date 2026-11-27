@@ -224,7 +224,7 @@ func (h *managerHandler) handleSaveSettings(w http.ResponseWriter, r *http.Reque
 
 	allowedKeys := []string{
 		"SKIP_CNIP",
-		"SKIP_RUIP",              // ← добавить
+		"SKIP_RUIP", // ← добавить
 		"QUIC",
 		"LOCAL_LOOPBACK_PROXY",
 		"CONFIG_URL",
@@ -234,7 +234,7 @@ func (h *managerHandler) handleSaveSettings(w http.ResponseWriter, r *http.Reque
 	}
 	boolKeys := map[string]struct{}{
 		"SKIP_CNIP":            {},
-		"SKIP_RUIP":            {},   // ← добавить
+		"SKIP_RUIP":            {}, // ← добавить
 		"QUIC":                 {},
 		"LOCAL_LOOPBACK_PROXY": {},
 	}

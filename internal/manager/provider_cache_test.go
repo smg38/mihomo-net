@@ -79,10 +79,10 @@ func TestProviderFreshnessAndSourceIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantCached := scenario == "fresh" || scenario == "zero" || scenario == "omitted" || scenario == "changed-path" || scenario == "extended-interval" || scenario == "proxy-provider"
-			if strings.Contains(logs.String(), "[下载]") == wantCached {
+			if strings.Contains(logs.String(), "[Загрузка]") == wantCached {
 				t.Fatalf("wrong fetch decision (cached=%v): %s", wantCached, &logs)
 			}
-			if wantCached && (!strings.Contains(logs.String(), "未过期") || !strings.Contains(logs.String(), "https://example.invalid/rules")) {
+			if wantCached && (!strings.Contains(logs.String(), "не истёк") || !strings.Contains(logs.String(), "https://example.invalid/rules")) {
 				t.Fatalf("missing cache decision/URL: %s", &logs)
 			}
 			cache, err := readProviderCache(stage, p.managedPath())
@@ -140,7 +140,7 @@ func TestExpiredProviderFallbackKeepsOriginalTimestamp(t *testing.T) {
 	if err != nil || !cache.modified.Equal(modified) || string(cache.data) != "cached" {
 		t.Fatalf("fallback refreshed stale cache: %+v %v", cache, err)
 	}
-	if !strings.Contains(logs.String(), "沿用同来源过期缓存") {
+	if !strings.Contains(logs.String(), "устаревший кэш из того же источника") {
 		t.Fatalf("missing stale-cache message: %s", &logs)
 	}
 }

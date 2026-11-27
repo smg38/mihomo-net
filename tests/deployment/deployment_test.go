@@ -131,9 +131,13 @@ func TestUpdateDoesNotInstallRuntime(t *testing.T) {
 			}
 			cmd := exec.Command("bash", args...)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "TEST_LOG="+log, "MIHOMO_UPDATE_INTERNAL=1", "MIHOMO_TEST_KERNEL="+filepath.Join(dir, "mihomo"))
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "TEST_LOG="+log, "MIHOMO_SOURCE_DIR="+filepath.Join(dir, "deploy"), "MIHOMO_KERNEL="+filepath.Join(dir, "mihomo"), "MIHOMO_UPDATE_INTERNAL=1")
 			out, err := cmd.CombinedOutput()
-			if err == nil || !strings.Contains(string(out), "mise run publish") {
+			wantError := "Отсутствует менеджер"
+			if scenario == "missing-mihomo" {
+				wantError = "Ядро не запускается"
+			}
+			if err == nil || !strings.Contains(string(out), wantError) {
 				t.Fatalf("expected redeployment error: %v %s", err, out)
 			}
 			if _, err := os.Stat(log); !os.IsNotExist(err) {
@@ -285,10 +289,10 @@ printf '{"tag_name":"v1.0.0"}' > "$2"
 	if err != nil {
 		t.Fatalf("installer failed: %v\n%s", err, out)
 	}
-	if scenario == "verified-release" && (!strings.Contains(string(out), "SHA256 校验成功") || !strings.Contains(string(out), "amd64-v1-v1.0.1.gz")) {
+	if scenario == "verified-release" && (!strings.Contains(string(out), "Проверка SHA256 пакета выпуска ядра успешна") || !strings.Contains(string(out), "amd64-v1-v1.0.1.gz")) {
 		t.Fatalf("did not install verified baseline: %s", out)
 	}
-	if (scenario == "offline" || scenario == "artifact-failure" || scenario == "invalid-release") && !strings.Contains(string(out), "保留") {
+	if (scenario == "offline" || scenario == "artifact-failure" || scenario == "invalid-release") && !strings.Contains(string(out), "сохранено") {
 		t.Fatalf("missing truthful core fallback: %s", out)
 	}
 	if _, err := os.Stat(filepath.Join(runtimeBin, "mihomo-manager")); !os.IsNotExist(err) {
@@ -303,7 +307,7 @@ printf '{"tag_name":"v1.0.0"}' > "$2"
 		t.Fatalf("unexpected core download decision: %s\n%s", downloads, out)
 	}
 	if scenario == "same-release" || scenario == "same-release-no-assets" || scenario == "path-shadow" || scenario == "apply-changed" {
-		if !strings.Contains(string(out), "跳过下载") {
+		if !strings.Contains(string(out), "загрузка пропущена") {
 			t.Fatalf("missing version reuse message: %s", out)
 		}
 	}
@@ -330,7 +334,7 @@ printf '{"tag_name":"v1.0.0"}' > "$2"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (beforeApply != nil && os.SameFile(beforeApply, afterApply)) != wantSkipInstall || strings.Contains(string(applyOut), "跳过重复安装") != wantSkipInstall {
+	if (beforeApply != nil && os.SameFile(beforeApply, afterApply)) != wantSkipInstall || strings.Contains(string(applyOut), "повторная установка пропущена") != wantSkipInstall {
 		t.Fatalf("incorrect replacement decision (skip=%v): %s", wantSkipInstall, applyOut)
 	}
 	afterContent, _ := os.ReadFile(installedCore)

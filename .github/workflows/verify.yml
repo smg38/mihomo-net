@@ -1,10 +1,10 @@
-name: исследовать
+name: Проверка проекта
 
-# on:
-#   pull_request:
-#   push:
-#     branches: [main]
-#   workflow_dispatch:
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ env:
 
 jobs:
   checks:
-    name: исследовать (${{ matrix.os }})
+    name: Go (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -33,29 +33,51 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.mod
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '24'
-      - name: Синтаксис формата и сценария
+      - name: Форматирование Go
         shell: bash
         run: |
           unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
           if [ -n "$unformatted" ]; then
-            printf 'Следующие файлы Go необходимо отформатировать.：\n%s\n' "$unformatted"
+            printf 'Следующие файлы Go необходимо отформатировать:\n%s\n' "$unformatted"
             exit 1
           fi
-          git ls-files -z '*.sh' | xargs -0 -n 1 bash -n
-      - name: Статическая проверка
+      - name: Статический анализ Go
         run: go vet ./...
-      - name: Условия гонки и регрессионное тестирование пользовательского интерфейса
+      - name: Go-тесты и проверка гонок
         run: go test -race ./...
-      - name: Менеджер сборки
+      - name: Сборка менеджера
         run: |
           mkdir -p .tmp
           go build -trimpath -ldflags '-w -s' -o .tmp/mihomo-manager ./cmd/mihomo-manager
 
+  scripts:
+    name: Shell-скрипты
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Проверка синтаксиса shell
+        shell: bash
+        run: |
+          git ls-files -z '*.sh' | xargs -0 -n 1 bash -n
+      - name: Регрессионные тесты shell
+        shell: bash
+        run: |
+          shopt -s nullglob
+          tests=(tests/scripts/*-test.sh)
+          if ((${#tests[@]} == 0)); then
+            echo "Не найдены тесты tests/scripts/*-test.sh" >&2
+            exit 1
+          fi
+          for test in "${tests[@]}"; do
+            printf '== %s ==\n' "$test"
+            bash "$test"
+          done
+
   targets:
-    name: Целевая архитектура сборки
+    name: Сборка целевых архитектур
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

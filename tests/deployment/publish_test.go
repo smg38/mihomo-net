@@ -293,7 +293,7 @@ printf old-config > "$TEST_REMOTE/config.yaml"
 					if _, err := os.Stat(filepath.Join(newStage, "backup")); err != nil {
 						t.Fatalf("pending forced recovery has no backup: %v", err)
 					}
-					if scenario == "force-pending-restore-failure" && !strings.Contains(string(out), "原未完成发布记录恢复失败") {
+					if scenario == "force-pending-restore-failure" && !strings.Contains(string(out), "Не удалось восстановить исходную запись незавершённой публикации") {
 						t.Fatalf("falsely reported recovery marker restored: %s", out)
 					}
 				} else {
@@ -403,7 +403,7 @@ func TestPublishRejectsConflictingModesBeforeRemoteAccess(t *testing.T) {
 		cmd := exec.Command("bash", append([]string{"./scripts/publish.sh"}, args...)...)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "参数过多") {
+		if err == nil || !strings.Contains(string(out), "Слишком много параметров") {
 			t.Fatalf("conflicting modes were not rejected before reading configuration: %v %s", err, out)
 		}
 	}

@@ -76,11 +76,11 @@ func TestDNSPreferencePersistsAcrossDownloadsAndProcesses(t *testing.T) {
 	if string(attempts) != "https://dns.alidns.com/dns-query\n" {
 		t.Fatalf("did not reuse working resolver directly: %s %s", attempts, second)
 	}
-	want := "[下载] https://source.invalid/file（开始）\n[下载] https://source.invalid/file（完成，8 字节）\n"
+	want := "[Загрузка] https://source.invalid/file（начало）\n[Загрузка] https://source.invalid/file（завершено，8 байт）\n"
 	if string(second) != want {
 		t.Fatalf("successful download must describe the URL, without DNS chatter: %q", second)
 	}
-	if !strings.Contains(string(first), "[下载] https://source.invalid/file（请求失败，curl 6；解析：系统 DNS）") {
+	if !strings.Contains(string(first), "[Загрузка] https://source.invalid/file（сбой запроса，curl 6；разрешение：Системный DNS）") {
 		t.Fatalf("fallback diagnostic lost its download URL: %q", first)
 	}
 	st, err := os.Stat(cache)
@@ -122,7 +122,7 @@ printf complete > "$output"
 				if err != nil {
 					t.Fatalf("download: %v %s", err, out)
 				}
-				want := "[下载] " + tc.display + "（开始）\n[下载] " + tc.display + "（完成，8 字节）\n"
+				want := "[Загрузка] " + tc.display + "（начало）\n[Загрузка] " + tc.display + "（завершено，8 байт）\n"
 				if string(out) != want {
 					t.Fatalf("incomplete URL logging: got %q want %q", out, want)
 				}
@@ -180,7 +180,7 @@ func TestDNSCacheWriteFailureDoesNotFailValidDownload(t *testing.T) {
 	root := dnsFixture(t)
 	writeDeploymentFixture(t, filepath.Join(root, ".update-state"), "blocked")
 	out, err := dnsDownload(t, root, "system", "").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "DNS 优选记录无法保存") {
+	if err != nil || !strings.Contains(string(out), "не удалось сохранить запись предпочтения DNS") {
 		t.Fatalf("err=%v out=%s", err, out)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, "candidate"))
@@ -258,7 +258,7 @@ printf '\r######## 100.0%%\n' >&2
 				if _, err := os.Stat(filepath.Join(root, "events")); !os.IsNotExist(err) {
 					t.Fatal("started transfer with invalid progress setting")
 				}
-			} else if !strings.Contains(string(out), "[下载] https://source.invalid/?token=private-fixture（开始）") {
+			} else if !strings.Contains(string(out), "[Загрузка] https://source.invalid/?token=private-fixture（начало）") {
 				t.Fatalf("progress mode hid the download URL: %q", out)
 			}
 			if tc.failed {

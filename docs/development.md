@@ -4,28 +4,35 @@
 
 ## Требования
 
-- [mise](https://mise.jdx.dev/getting-started.html)
-- Go 1.26.8 (управляется mise)
+- Go 1.27.1 или новее (минимальная версия указана в `go.mod`; `GOTOOLCHAIN=local`)
 
 ## Установка
 
-```bash
-mise trust
-mise install
-```
+Установите требуемую версию Go для приложения и обязательных проверок
 
-`mise.toml` и `go.mod` объявляют одну и ту же версию Go.
-`GOTOOLCHAIN=local` фиксирует использование компилятора, предоставляемого mise.
 
 ## Команды
 
 ```bash
-mise run build       # Сборка локального артефакта
-mise run dev         # Запуск сервиса разработки
-mise run test        # go test -race ./...
-mise run vet         # go vet ./...
-mise run build-all   # Артефакты amd64, arm64 для Linux/macOS
+mkdir -p .tmp
+go build -trimpath -ldflags '-w -s' -o .tmp/mihomo-manager ./cmd/mihomo-manager
+go run ./cmd/mihomo-manager
+go test -race ./...
+go vet ./...
+
+# Регрессионные тесты shell-скриптов
+for test in tests/scripts/*-test.sh; do bash "$test"; done
 ```
+
+## CI
+
+`.github/workflows/verify.yml` запускается для pull request, push в `main`
+и вручную. Он выполняет `gofmt`, `go vet`, `go test -race`, сборку менеджера,
+проверку синтаксиса всех shell-скриптов и все `tests/scripts/*-test.sh`;
+отдельная задача проверяет кросс-сборки.
+
+Тесты с реальным Mihomo и интерактивной браузерной приёмкой требуют локальных
+бинарных файлов или ручного участия и в CI автоматически не выполняются.
 
 ## Локальная сборка и запуск
 
@@ -43,8 +50,9 @@ mise run build-all   # Артефакты amd64, arm64 для Linux/macOS
 ## Ручная кросс-компиляция
 
 ```bash
+mkdir -p .tmp
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-  mise exec -- go build -o .tmp/mihomo-manager-linux-amd64 ./cmd/mihomo-manager
+  go build -o .tmp/mihomo-manager-linux-amd64 ./cmd/mihomo-manager
 ```
 
 ## Приёмка
@@ -65,7 +73,7 @@ mise run test
 ```bash
 export MIHOMO_UI_ACCEPTANCE=1
 export MIHOMO_UI_ACCEPTANCE_STOP=/абсолютный/путь/к/маркеру
-mise exec -- go test ./internal/manager -run '^TestUIAcceptanceServer$' -v -timeout 4m
+go test ./internal/manager -run '^TestUIAcceptanceServer$' -v -timeout 4m
 ```
 
 Откройте напечатанный локальный URL, используйте тестовый ключ `example`,
