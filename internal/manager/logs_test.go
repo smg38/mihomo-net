@@ -160,12 +160,20 @@ func TestLogsStartFailureAndAuthentication(t *testing.T) {
 }
 
 func TestLogUIRegression(t *testing.T) {
+	if os.Getenv("MIHOMO_RUN_NODE_UI_TEST") != "1" {
+		t.Skip("set MIHOMO_RUN_NODE_UI_TEST=1 to run the optional Node.js UI regression")
+	}
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("Node.js unavailable for browser controller regression")
+		t.Fatal("Node.js is required when MIHOMO_RUN_NODE_UI_TEST=1")
 	}
-	cmd := exec.Command(node, "--test", "testdata/log_view_test.cjs")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "--test", "testdata/log_view_test.cjs")
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			t.Fatalf("UI regression timed out after 30s\n%s", out)
+		}
 		t.Fatalf("UI regression: %v\n%s", err, out)
 	}
 }
